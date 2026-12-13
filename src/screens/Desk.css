@@ -1256,8 +1256,116 @@
 .phone-desk {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 32px;
+  gap: 20px;
+}
+
+/* Write · See the page: a gold-edged segmented switch on the desk. */
+.phone-views {
+  align-self: center;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(217, 180, 106, 0.45);
+  background: rgba(30, 21, 18, 0.7);
+}
+
+.phone-view {
+  min-height: var(--tap);
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--gold);
+  font-family: var(--font-label);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.phone-view[aria-pressed='true'] {
+  background: var(--gold);
+  color: var(--tray);
+}
+
+.phone-write {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The formatting tools stay in reach above the keyboard's text while scrolling. */
+.phone-tools {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -16px;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: center;
+  background: rgba(21, 16, 14, 0.92);
+  backdrop-filter: blur(6px);
+}
+
+/* The page's words at full size, reflowing to the phone's width. */
+.phone-sheet {
+  min-height: 70vh;
+  padding: 24px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background-color: var(--parchment);
+  color: var(--ink);
+  border-radius: 6px;
+  box-shadow: var(--shadow-page);
+}
+
+.phone-sheet .page-date {
+  font-size: 20px;
+}
+
+.phone-sheet .page-title {
+  font-size: 40px;
+  line-height: 1;
+}
+
+.phone-sheet .page-editor {
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.phone-sheet .page-body {
+  flex: 1 1 auto;
+  min-height: 45vh;
+}
+
+.phone-sheet .illuminated-initial {
+  width: 60px;
+  height: 60px;
+  font-size: 50px;
+}
+
+.phone-sheet-stickers {
+  min-height: var(--tap);
+  margin: -12px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ember-ink);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.phone-pocket {
+  padding: 28px 20px;
+  background-color: var(--parchment);
+  color: var(--ink);
+  border-radius: 6px;
+  box-shadow: var(--shadow-page);
 }
 
 .phone-page {

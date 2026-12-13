@@ -11,7 +11,7 @@ import type { PageSession } from './usePageSession';
 // Tall enough that the page, not the pocket beside it, sets the spread's height.
 const MIN_HEIGHT = 880;
 
-function statusText(session: PageSession, timezone: string): string {
+export function statusText(session: PageSession, timezone: string): string {
   const s = session.status;
   switch (s.kind) {
     case 'loading':
@@ -39,7 +39,7 @@ const Ornament = () => (
 );
 
 /** The title wraps like the board's 62 px heading, so it's a textarea that grows with its text. */
-function TitleField({ value, onChange, locked, onDone }: { value: string; onChange: (v: string) => void; locked: boolean; onDone: () => void }) {
+export function TitleField({ value, onChange, locked, onDone }: { value: string; onChange: (v: string) => void; locked: boolean; onDone: () => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;

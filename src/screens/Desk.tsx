@@ -13,6 +13,7 @@ import Book, { BookTabs, Ribbon } from '../desk/Book';
 import DeskPage from '../desk/DeskPage';
 import EditorToolbar from '../desk/EditorToolbar';
 import OnThisDay from '../desk/OnThisDay';
+import PhoneSheet from '../desk/PhoneSheet';
 import PocketPage from '../desk/PocketPage';
 import { usePageSession } from '../desk/usePageSession';
 import { customBox } from '../stickers/geometry';
@@ -86,7 +87,10 @@ function DeskForDay({
   // `?read` (from On this day) opens a page to look at, not to edit.
   const [params] = useSearchParams();
   const reading = params.has('read');
-  const readOnly = layout === 'phone' || reading;
+  // On a phone the words are written in the sheet; the decorated page is to look at.
+  const [phoneView, setPhoneView] = useState<'write' | 'page'>('write');
+  const previewing = layout === 'phone' && phoneView === 'page';
+  const readOnly = reading || previewing;
   const status = useBookStatus(uid);
   const unfiled = useTrayScraps(uid);
   const filed = usePageScraps(uid, day);
@@ -135,31 +139,49 @@ function DeskForDay({
           The lock refused this account. Check the UID in firestore.rules.
         </p>
       )}
-      {layout === 'phone' ? (
+      {reading && (
         <p className="desk-banner">
-          Reading only. Pages are written at the desk; on the phone, <Link to="/catch">catch a scrap</Link>.
+          You’re reading {formatDayLong(day)}. <Link to={`/day/${day}`}>Write in this page</Link>
         </p>
-      ) : (
-        reading && (
-          <p className="desk-banner">
-            You’re reading {formatDayLong(day)}. <Link to={`/day/${day}`}>Write in this page</Link>
-          </p>
-        )
       )}
     </>
   );
 
-  // Phone: no book, just the page to read and the letter.
+  // Phone: no book. The words at full size to write in, the decorated page
+  // to look at, and the pocket below for filing what Catch caught.
   if (layout === 'phone') {
+    const views = [
+      { key: 'write', label: reading ? 'Read' : 'Write' },
+      { key: 'page', label: 'See the page' },
+    ] as const;
     return (
       <div className="app">
         <AppHeader />
         {banners}
         <main className="phone-desk">
-          <section className="phone-page" aria-label={isToday ? 'Today’s page' : 'Page'}>
-            {page}
-          </section>
-          {letter}
+          <div className="phone-views" role="group" aria-label="Show">
+            {views.map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                className="phone-view"
+                aria-pressed={phoneView === v.key}
+                onClick={() => setPhoneView(v.key)}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          {phoneView === 'write' ? (
+            <section className="phone-write" aria-label={isToday ? 'Today’s page' : 'Page'}>
+              <PhoneSheet day={day} session={session} timezone={timezone} readOnly={readOnly} onSeePage={() => setPhoneView('page')} />
+            </section>
+          ) : (
+            <section className="phone-page" aria-label={isToday ? 'Today’s page' : 'Page'}>
+              {page}
+            </section>
+          )}
+          <div className="phone-pocket">{pocket('pocket-heading')}</div>
         </main>
       </div>
     );

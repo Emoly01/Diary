@@ -18,7 +18,7 @@ boards are in `design/redesign/`; the pastel ones in `design/project/` are kept 
   the inkwell tray and the sticker cabinet), 27 watercolour stickers, word labels, mood moons and ten
   washi tapes that stretch, the 640 px page (older pages are converted when opened), and the new
   look for Catch, Pages, Settings, Sign in and Locked.
-- **Since then:** your own sticker packs in the cabinet's Mine drawer.
+- **Since then:** your own sticker packs in the cabinet's Mine drawer, and writing pages on the phone.
 
 ## Run it locally
 
@@ -137,7 +137,9 @@ after you fill in the real one.
   - **1280–1599 px:** tray and page; the sticker sheet opens from the **Stickers** button. This
     keeps page text at 16–18 px; three columns would shrink it to ~10 px.
   - **900–1279 px:** the page alone; tray and sheet slide over.
-  - **Under 900 px:** the page is read-only.
+  - **Under 900 px:** **Write** shows the page's words at full size, reflowing to the phone, with
+    the formatting tools pinned on top; **See the page** shows the decorated page, to look at. The
+    pocket sits below, so scraps from Catch can be bound in. Stickers are added at the desk.
 
 ## Installing on a phone
 
