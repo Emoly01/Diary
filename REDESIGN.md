@@ -81,7 +81,7 @@ The spread gives today's page about 640 px at 1440 px, so the 960 px logical pag
 | --- | --- |
 | 1280 px and up | The spread as drawn, book centred, max-width 1360 px |
 | 900–1279 px (tablet, incl. the Tab S9 FE in landscape) | One page: today, on the cover, tabs still on the edge. The pocket page slides in from the left as a page-turn panel, opened from a "The pocket · 6" button in the header. The tray stays at the bottom. |
-| Under 900 px | Catch, as before. Desk pages are read-only and show as a single parchment page. |
+| Under 900 px | Catch, as before, and pages can be written too (changed after Phase 6): **Write** shows the title, mood and text at full size, reflowing to the phone; **See the page** shows the decorated 640 px page, read-only. The pocket sits below for binding scraps. Stickers stay a desk job. |
 
 ## Stickers & washi (cabinet board)
 
