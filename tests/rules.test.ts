@@ -22,6 +22,7 @@ const OWNER_DOCS = [
   ['pages', '2026-10-27'],
   ['photos', 'p1'],
   ['customStickers', 'c1'],
+  ['versions', '2026-10-27_v1'],
 ] as const;
 
 let env: RulesTestEnvironment;

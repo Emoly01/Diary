@@ -18,7 +18,8 @@ boards are in `design/redesign/`; the pastel ones in `design/project/` are kept 
   the inkwell tray and the sticker cabinet), 27 watercolour stickers, word labels, mood moons and ten
   washi tapes that stretch, the 640 px page (older pages are converted when opened), and the new
   look for Catch, Pages, Settings, Sign in and Locked.
-- **Since then:** your own sticker packs in the cabinet's Mine drawer, and writing pages on the phone.
+- **Since then:** your own sticker packs in the cabinet's Mine drawer, writing pages on the phone,
+  earlier versions of every page, undo for stickers, and copying an exported book back in.
 
 ## Run it locally
 
@@ -109,8 +110,20 @@ after you fill in the real one.
   - **Mouse or touch:** drag to move, pinch to scale and turn on touch, or use the handles.
   - **Keyboard** (on a focused sticker): arrows move it (Shift for 1 px steps), `[` and `]` turn it,
     `+` and `-` resize it, and Delete or Backspace removes it.
-- Removing a photo added at the desk deletes the stored picture too. Removing the polaroid of a
-  filed scrap keeps the picture, because the scrap still uses it.
+  - **Undo:** Ctrl+Z (Cmd+Z) outside the text, or the Undo button, takes back the last sticker
+    change; add Shift to redo. In the text and title, the same keys undo typing.
+- Removing a photo added at the desk keeps the stored picture for as long as an earlier version of
+  the page has it, so undo and older versions can show it. **Forget earlier versions** deletes it
+  at once. A filed scrap's picture always stays, because the scrap still uses it.
+- **Earlier versions** (`versions/{id}`, see `src/data/versions.ts`). Every page save also writes the
+  same words to a version document that only that sitting writes to, in the same batch. A new one
+  starts every ten minutes, on every reopening, and when a good part of the words is deleted.
+  - Each names the version it grew from. If two devices write the same page and one replaces the
+    other, the replaced one isn't in the page's line, and the desk says so and offers both.
+    This works offline: nothing has to be checked at the moment of saving.
+  - The newest 30 are kept, for a month, and tidied when the page is opened. An unsettled clash
+    is never tidied away.
+  - Pages from before versions existed are kept as they were at their first new edit.
 - **Your own stickers:** Mine → **Add stickers** takes a sticker pack's zip (or loose PNG, WebP,
   GIF or JPEG pictures). Each sticker is stored in the book, behind the lock, as it came: PNG stays
   PNG, so transparent edges stay transparent. Pictures over 800 px or ~300 KB are shrunk to WebP
@@ -123,9 +136,16 @@ after you fill in the real one.
 - **Pages and search:** the archive listens to the `pages` collection and shows this device's
   offline copy at once, then the server's full list. Search is Fuse.js over titles and `plainText`,
   on the device.
-- **Export** (Settings → Export everything) downloads one JSON file with settings and every page,
-  scrap and photo (base64 JPEG), with dates as ISO strings. If any of it came from the offline
+- **Export** (Settings → Copy out the whole book) downloads one JSON file with settings and every
+  page, version, sticker, scrap and photo (base64), with dates as ISO strings. If any of it came from the offline
   copy, it says so.
+- An ember dot on the account button means it's been a month since the last full export.
+- **Restore** (Settings → Copy a book back in) reads that file, compares it with the server's copy and
+  shows what would change. It adds what's missing and never deletes. Pages that differ stay as they
+  are unless you tick the box, and then the current page is kept as an earlier version. It needs a
+  connection, and running it twice does no harm.
+- **Each screen is its own bundle**, so Catch opens without the editor. The rest load two seconds later,
+  and the service worker keeps them all for offline use.
 - **New scraps are also kept in a `localStorage` outbox** until Firestore confirms them. Firestore
   takes a few milliseconds to record a write in its offline store; closing the app inside that
   window used to lose a fresh scrap. On the next start, anything left in the outbox that isn't

@@ -3,8 +3,9 @@ import { onSnapshot, serverTimestamp, Timestamp, writeBatch, type DocumentData }
 import type { JSONContent } from '@tiptap/react';
 import { db } from '../firebase';
 import { isMood, type Mood } from './moods';
-import { pageDoc, photoDoc, scrapDoc } from './paths';
+import { pageDoc, photoDoc, scrapDoc, versionDoc } from './paths';
 import type { PreparedPhoto } from './photos';
+import { putVersion, type VersionWrite } from './versions';
 
 export type StickerKind = 'preset' | 'washi' | 'custom' | 'photo' | 'link';
 
@@ -48,6 +49,8 @@ export type Page = PageContent & {
   /** Client clock (ms) of the last edit. Decides between a draft and the saved page. */
   editedAt: number;
   createdAt: Timestamp | null;
+  /** The version document holding these same words (versions.ts); null if saved before versions existed. */
+  version: string | null;
 };
 
 export const PAGE_WIDTH = 640;
@@ -145,6 +148,7 @@ export function pageFromData(day: string, d: DocumentData): Page {
     editedAt: typeof d.editedAt === 'number' ? d.editedAt : 0,
     createdAt: d.createdAt instanceof Timestamp ? d.createdAt : null,
     migrated: d.layout !== LAYOUT,
+    version: typeof d.version === 'string' ? d.version : null,
   };
 }
 
@@ -181,20 +185,24 @@ export type SaveExtras = {
   file?: string[];
   /** Photos added at the desk. */
   addPhotos?: { id: string; photo: PreparedPhoto }[];
-  /** Photos whose last sticker was removed. */
-  deletePhotos?: string[];
+  /** Scraps to send back to the pocket: an earlier version without them was brought back. */
+  unfile?: string[];
+  /** Versions written elsewhere that this save decides about. */
+  settle?: string[];
 };
 
 /**
  * Writes the whole page (never a merge: a merge would deep-merge the editor
- * JSON), plus any `extras`, in one batch. Queued offline at once; the
+ * JSON), plus any `extras`, in one batch. `version` is the same words in
+ * this sitting's own version document; `keep` is a page from before versions
+ * existed, kept as it was. Queued offline at once; the
  * promise settles when the server answers.
  */
 export function savePage(
   uid: string,
   day: string,
   content: PageContent,
-  meta: { editedAt: number; createdAt: Timestamp },
+  meta: { editedAt: number; createdAt: Timestamp; version: VersionWrite | null; keep?: VersionWrite | null },
   extras: SaveExtras = {},
 ): Promise<void> {
   const plainText = plainTextOf(content.body);
@@ -212,11 +220,15 @@ export function savePage(
     editedAt: meta.editedAt,
     createdAt: meta.createdAt,
     updatedAt: serverTimestamp(),
+    ...(meta.version && { version: meta.version.id }),
   });
+  if (meta.keep) putVersion(batch, uid, day, meta.keep);
+  if (meta.version) putVersion(batch, uid, day, meta.version);
   for (const id of extras.file ?? []) batch.update(scrapDoc(uid, id), { pageDay: day });
   for (const { id, photo } of extras.addPhotos ?? []) {
     batch.set(photoDoc(uid, id), { ...photo, createdAt: serverTimestamp() });
   }
-  for (const id of extras.deletePhotos ?? []) batch.delete(photoDoc(uid, id));
+  for (const id of extras.unfile ?? []) batch.update(scrapDoc(uid, id), { pageDay: null });
+  for (const id of extras.settle ?? []) batch.set(versionDoc(uid, id), { settled: true }, { merge: true });
   return batch.commit();
 }

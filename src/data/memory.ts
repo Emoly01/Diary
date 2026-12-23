@@ -143,7 +143,8 @@ export function toJson(v: unknown): unknown {
 
 export type ExportFile = {
   app: 'Daybook';
-  version: 1;
+  /** 2 added `versions`. restore.ts reads both. */
+  version: 2;
   exportedAt: string;
   /** False if some of it came from this device's offline copy, not the server. */
   fromServer: boolean;
@@ -152,28 +153,31 @@ export type ExportFile = {
   scraps: unknown[];
   photos: unknown[];
   customStickers: unknown[];
+  versions: unknown[];
 };
 
-/** Everything in the book: settings, every page, scrap and photo. */
+/** Everything in the book: settings, every page and its versions, scrap, photo and sticker. */
 export async function exportBook(uid: string): Promise<ExportFile> {
   const col = (name: string) => getDocs(collection(db, 'users', uid, name));
-  const [settings, pages, scraps, photos, custom] = await Promise.all([
+  const [settings, pages, scraps, photos, custom, versions] = await Promise.all([
     getDoc(settingsDoc(uid)),
     col('pages'),
     col('scraps'),
     col('photos'),
     col('customStickers'),
+    col('versions'),
   ]);
   const rows = (s: Awaited<ReturnType<typeof col>>) => s.docs.map((d) => ({ id: d.id, ...(toJson(d.data()) as object) }));
   return {
     app: 'Daybook',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
-    fromServer: ![settings, pages, scraps, photos, custom].some((s) => s.metadata.fromCache),
+    fromServer: ![settings, pages, scraps, photos, custom, versions].some((s) => s.metadata.fromCache),
     settings: toJson(settings.data() ?? null),
     pages: rows(pages),
     scraps: rows(scraps),
     photos: rows(photos),
     customStickers: rows(custom),
+    versions: rows(versions),
   };
 }

@@ -10,14 +10,24 @@ import {
   plainTextOf,
   savePage,
   usePage,
+  type Page,
   type PageContent,
   type SaveExtras,
   type Sticker,
   type StickerKind,
 } from '../data/pages';
+import {
+  adoptedVersion,
+  newVersionId,
+  photoRefs,
+  startsNewVersion,
+  type VersionRef,
+  type VersionWrite,
+} from '../data/versions';
 import { photosCol } from '../data/paths';
 import type { PreparedPhoto } from '../data/photos';
 import type { Scrap } from '../data/scraps';
+import { emptyHistory, record, redo, undo, type StickerHistory } from '../stickers/history';
 import { bottomZ, clampPosition, newSticker, topZ } from '../stickers/geometry';
 import { Illuminated } from './illuminated';
 
@@ -58,7 +68,20 @@ export type PageSession = {
   removeSticker: (id: string) => void;
   bringToFront: (id: string) => void;
   sendToBack: (id: string) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Take back the last change to a sticker, or make it again. Text has the editor's own undo. */
+  undoSticker: () => void;
+  redoSticker: () => void;
+  forgetUndo: () => void;
+  /** Put an earlier version on the page. What's there now stays as a version of its own. */
+  bringBack: (v: PageContent & { id: string }, extras: Pick<SaveExtras, 'file' | 'unfile'>) => void;
+  /** The version this sitting is writing, if it has written anything. */
+  versionId: string | null;
 };
+
+/** The version document this sitting writes to. */
+type OpenVersion = { id: string; base: VersionRef | null; startedAt: number; mostWords: number; photoIds: Set<string>; flushed: boolean };
 
 /** Where a newly filed photo lands: the right-hand side, cascading down. */
 function nextPolaroid(photoId: string, stickers: Sticker[]): Sticker {
@@ -85,15 +108,9 @@ export function usePageSession(
   uid: string,
   day: string,
   readOnly: boolean,
-  /** Photos that belong to filed scraps: removing their sticker keeps the photo. */
-  keepPhotoIds: string[] = [],
 ): PageSession {
   const pageState = usePage(uid, day);
   const [selected, setSelected] = useState<string | null>(null);
-  const keepPhotos = useRef(keepPhotoIds);
-  keepPhotos.current = keepPhotoIds;
-  // Photos to delete with the next save, once their last sticker is gone.
-  const dropPhotos = useRef<string[]>([]);
 
   const [content, setContentState] = useState<PageContent>(emptyContent);
   const [wordCount, setWordCount] = useState(0);
@@ -110,23 +127,49 @@ export function usePageSession(
   const focused = useRef(false);
   const timer = useRef<number | undefined>(undefined);
 
+  // Versions (see versions.ts): the one being written, what it grows from,
+  // and a page from before versions existed, to keep with the first save.
+  const version = useRef<OpenVersion | null>(null);
+  const base = useRef<VersionRef | null>(null);
+  const adopt = useRef<VersionWrite | null>(null);
+  const shownVersion = useRef<string | null>(null);
+  // Whether the live page has reported this sitting's last save back.
+  const echoed = useRef(true);
+
+  const history = useRef<StickerHistory>(emptyHistory());
+  const [steps, setSteps] = useState({ canUndo: false, canRedo: false });
+  const setHistory = useCallback((h: StickerHistory) => {
+    history.current = h;
+    setSteps({ canUndo: h.done.length > 0, canRedo: h.undone.length > 0 });
+  }, []);
+  // A sticker as it was before the gesture now moving it.
+  const beforeGesture = useRef<Sticker | null>(null);
+
   const flush = useCallback(
     (extras: SaveExtras = {}) => {
       window.clearTimeout(timer.current);
-      const hasExtras = !!(extras.file?.length || extras.addPhotos?.length);
+      const hasExtras = Object.values(extras).some((x) => x.length > 0);
       if (!dirty.current && !hasExtras) return;
       dirty.current = false;
       const at = editedAt.current || Date.now();
       shownEditedAt.current = at;
       createdAt.current ??= Timestamp.now();
-      const deletePhotos = dropPhotos.current;
-      dropPhotos.current = [];
-      savePage(uid, day, contentRef.current, { editedAt: at, createdAt: createdAt.current }, { ...extras, deletePhotos }).catch(
-        (err) => {
-          console.error(err);
-          setStatus({ kind: 'error' });
-        },
-      );
+      const v = version.current;
+      const keep = v ? adopt.current : null;
+      let write: VersionWrite | null = null;
+      if (v) {
+        adopt.current = null;
+        v.flushed = true;
+        v.mostWords = Math.max(v.mostWords, countWords(plainTextOf(contentRef.current.body)));
+        for (const id of photoRefs(contentRef.current.stickers)) v.photoIds.add(id);
+        write = { id: v.id, editedAt: at, content: contentRef.current, base: v.base, photoIds: [...v.photoIds] };
+        shownVersion.current = v.id;
+      }
+      echoed.current = false;
+      savePage(uid, day, contentRef.current, { editedAt: at, createdAt: createdAt.current, version: write, keep }, extras).catch((err) => {
+        console.error(err);
+        setStatus({ kind: 'error' });
+      });
       setStatus({ kind: 'saved', editedAt: at });
     },
     [uid, day],
@@ -135,9 +178,17 @@ export function usePageSession(
   const touch = useCallback(() => {
     // Nothing counts as an edit until the saved page (or draft) is on screen.
     if (!loaded.current) return;
-    editedAt.current = Date.now();
+    const now = Date.now();
+    const open = version.current;
+    const turns = open?.flushed && startsNewVersion(open, countWords(plainTextOf(contentRef.current.body)), now);
+    if (!open || turns) {
+      if (open) base.current = { id: open.id, editedAt: shownEditedAt.current };
+      version.current = { id: newVersionId(day), base: base.current, startedAt: now, mostWords: 0, photoIds: new Set(), flushed: false };
+    }
+    editedAt.current = now;
     dirty.current = true;
-    writeDraft(uid, day, { ...contentRef.current, editedAt: editedAt.current });
+    const { id, base: from } = version.current!;
+    writeDraft(uid, day, { ...contentRef.current, editedAt: now, version: { id, base: from } });
     setStatus({ kind: 'saving' });
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => flush(), AUTOSAVE_MS);
@@ -175,20 +226,36 @@ export function usePageSession(
     editor?.setEditable(!readOnly && status.kind !== 'loading', false);
   }, [editor, readOnly, status.kind]);
 
-  // Show a version (saved page or draft) without counting it as an edit.
+  // Show words (saved page, draft or earlier version) without counting it as an edit.
   const show = useCallback(
-    (c: PageContent, version: number) => {
+    ({ title, body, mood, stickers: list, scrapIds }: PageContent, at: number) => {
       if (!editor) return;
-      contentRef.current = { ...c };
+      contentRef.current = { title, body, mood, stickers: list, scrapIds };
+      beforeGesture.current = null;
+      setHistory(emptyHistory());
       setContentState(contentRef.current);
       applying.current = true;
-      editor.commands.setContent(c.body as JSONContent, { emitUpdate: false });
+      // Kept out of the editor's undo, or Ctrl+Z on a page just opened would empty it.
+      editor.chain().setMeta('addToHistory', false).setContent(body as JSONContent, { emitUpdate: false }).run();
       applying.current = false;
-      shownEditedAt.current = version;
-      setWordCount(countWords(plainTextOf(c.body)));
+      shownEditedAt.current = at;
+      setWordCount(countWords(plainTextOf(body)));
     },
-    [editor],
+    [editor, setHistory],
   );
+
+  // The next edit starts a version that grows from this saved page.
+  const growFrom = useCallback((page: Page | null) => {
+    version.current = null;
+    adopt.current = page && !page.version ? adoptedVersion(page) : null;
+    base.current = adopt.current
+      ? { id: adopt.current.id, editedAt: adopt.current.editedAt }
+      : page?.version
+        ? { id: page.version, editedAt: page.editedAt }
+        : null;
+    shownVersion.current = page?.version ?? null;
+    echoed.current = true;
+  }, []);
 
   useEffect(() => {
     if (pageState.status !== 'ready' || !editor) return;
@@ -199,9 +266,19 @@ export function usePageSession(
     if (!loaded.current) {
       loaded.current = true;
       const start = pickStart(page, draft);
+      growFrom(page);
       if (start.from === 'draft' && draft) {
         show(draft, draft.editedAt);
-        // Not saved yet: save it now.
+        // Not saved yet: save it now, as the version it was being written as.
+        // Its base may not be the page as it is now, which is how a clash shows.
+        version.current = {
+          id: draft.version?.id ?? newVersionId(day),
+          base: draft.version ? draft.version.base : base.current,
+          startedAt: Date.now(),
+          mostWords: 0,
+          photoIds: new Set(),
+          flushed: false,
+        };
         editedAt.current = draft.editedAt;
         dirty.current = true;
         flush();
@@ -218,16 +295,22 @@ export function usePageSession(
       return;
     }
 
+    if (page && page.editedAt === shownEditedAt.current && page.version === shownVersion.current) echoed.current = true;
+
     // The saved page has caught up with the draft: the draft has done its job.
     // (Firestore records the write in its offline store before it reports it here.)
     if (page && draft && page.editedAt >= draft.editedAt) clearDraft(uid, day);
 
-    // A newer version from another tab or device, while nothing is unsaved here.
-    if (page && !dirty.current && page.editedAt > shownEditedAt.current) {
+    // Another tab or device has replaced the page, while nothing is unsaved here.
+    // A device that was offline can land words with an older time, so once our
+    // own save has been seen, any other version counts.
+    const replaced = page && (page.editedAt > shownEditedAt.current || (echoed.current && page.version !== shownVersion.current));
+    if (page && !dirty.current && replaced) {
       show(page, page.editedAt);
+      growFrom(page);
       setStatus({ kind: 'saved', editedAt: page.editedAt });
     }
-  }, [pageState, editor, uid, day, readOnly, show, flush]);
+  }, [pageState, editor, uid, day, readOnly, show, growFrom, flush]);
 
   // Save at once when the tab hides or the page goes away.
   useEffect(() => {
@@ -274,21 +357,41 @@ export function usePageSession(
   const stickers = () => contentRef.current.stickers;
   const replace = (s: Sticker) => stickers().map((x) => (x.id === s.id ? s : x));
 
+  /** Change one sticker (null: it wasn't there, or it goes), so that it can be taken back. */
+  const change = useCallback(
+    (id: string, before: Sticker | null, after: Sticker | null) => {
+      const rest = stickers();
+      const next = !after ? rest.filter((x) => x.id !== id) : before ? replace(after) : [...rest, after];
+      setHistory(record(history.current, { id, before, after, at: Date.now() }));
+      update({ stickers: next });
+    },
+    [setHistory, update],
+  );
+
   const previewSticker = useCallback((s: Sticker) => {
+    if (beforeGesture.current?.id !== s.id) beforeGesture.current = stickers().find((x) => x.id === s.id) ?? null;
     contentRef.current = { ...contentRef.current, stickers: replace(clampPosition(s)) };
     setContentState(contentRef.current);
   }, []);
 
-  const commitSticker = useCallback((s: Sticker) => update({ stickers: replace(clampPosition(s)) }), [update]);
+  const commitSticker = useCallback(
+    (s: Sticker) => {
+      const before = beforeGesture.current?.id === s.id ? beforeGesture.current : (stickers().find((x) => x.id === s.id) ?? null);
+      beforeGesture.current = null;
+      // Gone meanwhile: another device's version landed mid-drag.
+      if (before && stickers().some((x) => x.id === s.id)) change(s.id, before, clampPosition(s));
+    },
+    [change],
+  );
 
   const addSticker = useCallback(
     (kind: Exclude<StickerKind, 'photo'>, ref: string, center: { x: number; y: number }, box?: { w: number; h: number }) => {
       if (readOnly) return;
       const s = newSticker(kind, ref, center, stickers(), Math.random, box);
-      update({ stickers: [...stickers(), s] });
+      change(s.id, null, s);
       setSelected(s.id);
     },
-    [readOnly, update],
+    [readOnly, change],
   );
 
   const addPhoto = useCallback(
@@ -296,38 +399,71 @@ export function usePageSession(
       if (readOnly) return;
       const id = doc(photosCol(uid)).id;
       const s = newSticker('photo', id, center, stickers());
-      update({ stickers: [...stickers(), s] });
+      change(s.id, null, s);
       setSelected(s.id);
       // The photo and the sticker that shows it land in one batch.
       flush({ addPhotos: [{ id, photo }] });
     },
-    [readOnly, uid, update, flush],
+    [readOnly, uid, change, flush],
   );
 
   const removeSticker = useCallback(
     (id: string) => {
       const gone = stickers().find((s) => s.id === id);
       if (!gone) return;
-      const rest = stickers().filter((s) => s.id !== id);
-      const photoStillUsed = rest.some((s) => s.kind === 'photo' && s.ref === gone.ref);
-      if (gone.kind === 'photo' && !photoStillUsed && !keepPhotos.current.includes(gone.ref)) {
-        dropPhotos.current.push(gone.ref);
-      }
-      update({ stickers: rest });
+      // A photo's picture stays in the book: undo and earlier versions show it.
+      // It goes when the last version that had it does (dropVersions).
+      change(id, gone, null);
       setSelected(null);
     },
-    [update],
+    [change],
   );
 
   const restack = useCallback(
     (id: string, z: (all: Sticker[]) => number) => {
       const s = stickers().find((x) => x.id === id);
-      if (s) update({ stickers: replace({ ...s, z: z(stickers().filter((x) => x.id !== id)) }) });
+      if (s) change(id, s, { ...s, z: z(stickers().filter((x) => x.id !== id)) });
     },
-    [update],
+    [change],
   );
   const bringToFront = useCallback((id: string) => restack(id, topZ), [restack]);
   const sendToBack = useCallback((id: string) => restack(id, bottomZ), [restack]);
+
+  const step = useCallback(
+    (go: typeof undo) => {
+      if (readOnly) return;
+      const r = go(history.current, stickers());
+      if (!r) return;
+      beforeGesture.current = null;
+      setHistory(r.history);
+      update({ stickers: r.stickers });
+      setSelected(r.stickers.some((s) => s.id === r.id) ? r.id : null);
+    },
+    [readOnly, setHistory, update],
+  );
+  const undoSticker = useCallback(() => step(undo), [step]);
+  const redoSticker = useCallback(() => step(redo), [step]);
+  const forgetUndo = useCallback(() => {
+    setHistory(emptyHistory());
+    // Photos taken off are gone for good now, so this version stops counting them.
+    version.current?.photoIds.clear();
+  }, [setHistory]);
+
+  const bringBack = useCallback(
+    (v: PageContent & { id: string }, extras: Pick<SaveExtras, 'file' | 'unfile'>) => {
+      if (readOnly || !loaded.current) return;
+      flush();
+      // What's on the page now closes as its own version, and the one brought back grows from it.
+      const open = version.current;
+      if (open) base.current = { id: open.id, editedAt: shownEditedAt.current };
+      version.current = null;
+      show(v, shownEditedAt.current);
+      setSelected(null);
+      touch();
+      flush({ ...extras, settle: [v.id] });
+    },
+    [readOnly, flush, show, touch],
+  );
 
   const pending = pageState.status === 'ready' && pageState.pending;
   return {
@@ -348,5 +484,11 @@ export function usePageSession(
     removeSticker,
     bringToFront,
     sendToBack,
+    ...steps,
+    undoSticker,
+    redoSticker,
+    forgetUndo,
+    bringBack,
+    versionId: version.current?.id ?? null,
   };
 }
