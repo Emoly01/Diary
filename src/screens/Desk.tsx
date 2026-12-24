@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import AppHeader from '../components/AppHeader';
 import { TrashIcon } from '../components/Icons';
 import SlideOver from '../components/SlideOver';
 import { useOwner } from '../auth/AuthProvider';
 import { bookDay, formatClock, formatDayLong, isBookDay } from '../data/day';
-import { PAGE_WIDTH } from '../data/pages';
+import { PAGE_WIDTH, usePage } from '../data/pages';
 import type { Scrap } from '../data/scraps';
 import { usePageScraps, useTrayScraps } from '../data/scraps';
 import { useSettings } from '../data/settings';
@@ -16,6 +16,8 @@ import OnThisDay from '../desk/OnThisDay';
 import PhoneSheet from '../desk/PhoneSheet';
 import PocketPage from '../desk/PocketPage';
 import { usePageSession } from '../desk/usePageSession';
+import Versions from '../desk/Versions';
+import { dropVersions, sameContent, strayVersions, useVersions, versionsToDrop, type PageVersion } from '../data/versions';
 import { customBox } from '../stickers/geometry';
 import InkwellTray from '../stickers/InkwellTray';
 import { stickerLabel } from '../stickers/StickerLayer';
@@ -94,8 +96,55 @@ function DeskForDay({
   const status = useBookStatus(uid);
   const unfiled = useTrayScraps(uid);
   const filed = usePageScraps(uid, day);
-  const keepPhotoIds = filed.flatMap((s) => (s.photoId ? [s.photoId] : []));
-  const session = usePageSession(uid, day, readOnly, keepPhotoIds);
+  const session = usePageSession(uid, day, readOnly);
+  const { undoSticker, redoSticker } = session;
+  const versions = useVersions(uid, day);
+  const saved = usePage(uid, day);
+  const current = useMemo(() => {
+    const p = saved.status === 'ready' ? saved.page : null;
+    return p?.version ? { id: p.version, editedAt: p.editedAt } : null;
+  }, [saved]);
+  // Written on another device and replaced here. Not worth a word if it says the same.
+  const strays = useMemo(() => {
+    const page = saved.status === 'ready' ? saved.page : null;
+    return strayVersions(current, versions).filter((v) => v.id !== session.versionId && !(page && sameContent(v, page)));
+  }, [current, versions, saved, session.versionId]);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+
+  // Once per opening: let versions past their month go.
+  const tidied = useRef(false);
+  useEffect(() => {
+    if (tidied.current || reading || versionsToDrop(current, versions, Date.now()).length === 0) return;
+    tidied.current = true;
+    dropVersions(uid, day).catch(() => {}); // offline: next time
+  }, [current, versions, reading, uid, day]);
+
+  // Ctrl+Z on the page is for stickers; in the text and the title it's the text's own.
+  useEffect(() => {
+    if (readOnly || layout === 'phone') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const at = e.target instanceof HTMLElement ? e.target : null;
+      if (at?.isContentEditable || at?.closest('input, textarea, [role="dialog"]')) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z') (e.shiftKey ? redoSticker : undoSticker)();
+      else if (key === 'y') redoSticker();
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [readOnly, layout, undoSticker, redoSticker]);
+
+  function bringBack(v: PageVersion) {
+    // Scraps bound in since then go back to the pocket; ones it had come out of it.
+    const has = new Set(v.scrapIds);
+    session.bringBack(v, {
+      file: unfiled.filter((s) => has.has(s.id)).map((s) => s.id),
+      unfile: filed.filter((s) => !has.has(s.id)).map((s) => s.id),
+    });
+    setVersionsOpen(false);
+  }
   const [pocketOpen, setPocketOpen] = useState(false);
   const pageRef = useRef<HTMLElement>(null);
   const selected = session.content.stickers.find((s) => s.id === session.selected);
@@ -144,7 +193,34 @@ function DeskForDay({
           You’re reading {formatDayLong(day)}. <Link to={`/day/${day}`}>Write in this page</Link>
         </p>
       )}
+      {strays.length > 0 && !reading && (
+        <div className="desk-banner desk-clash" role="status">
+          <span>This page was also written somewhere else. Both are kept.</span>
+          <button type="button" className="btn btn-quiet" onClick={() => setVersionsOpen(true)}>
+            See the other one
+          </button>
+        </div>
+      )}
     </>
+  );
+
+  const versionsPanel = versionsOpen && (
+    <Versions
+      uid={uid}
+      day={day}
+      timezone={timezone}
+      versions={versions}
+      currentId={current?.id ?? null}
+      strays={strays}
+      onBringBack={readOnly ? undefined : bringBack}
+      onForgotten={session.forgetUndo}
+      onClose={() => setVersionsOpen(false)}
+    />
+  );
+  const versionsButton = !reading && (
+    <button type="button" className="btn btn-gold" aria-expanded={versionsOpen} onClick={() => setVersionsOpen(true)}>
+      Earlier versions
+    </button>
   );
 
   // Phone: no book. The words at full size to write in, the decorated page
@@ -181,15 +257,30 @@ function DeskForDay({
               {page}
             </section>
           )}
+          <div className="phone-versions">{versionsButton}</div>
           <div className="phone-pocket">{pocket('pocket-heading')}</div>
         </main>
+        {versionsPanel}
       </div>
     );
   }
 
   const tools = !readOnly && session.editor && (
     <div className="desk-tools">
-      <EditorToolbar editor={session.editor} />
+      <div className="editor-toolbar">
+        <EditorToolbar editor={session.editor} />
+        {versionsButton}
+        {(session.canUndo || session.canRedo) && (
+          <div className="sticker-tools" role="group" aria-label="Sticker changes">
+            <button type="button" className="btn btn-gold" aria-label="Undo sticker change" disabled={!session.canUndo} onClick={undoSticker}>
+              Undo
+            </button>
+            <button type="button" className="btn btn-gold" aria-label="Redo sticker change" disabled={!session.canRedo} onClick={redoSticker}>
+              Redo
+            </button>
+          </div>
+        )}
+      </div>
       {selected && (
         <div className="sticker-tools" role="toolbar" aria-label={`${stickerLabel(selected)} options`}>
           <button type="button" className="btn btn-gold" onClick={() => session.bringToFront(selected.id)}>
@@ -246,6 +337,7 @@ function DeskForDay({
         />
       </main>
 
+      {versionsPanel}
       {layout === 'tablet' && pocketOpen && (
         <SlideOver side="left" label="pocket-panel-heading" closeLabel="Close the pocket" onClose={() => setPocketOpen(false)} variant="page">
           {pocket('pocket-panel-heading')}

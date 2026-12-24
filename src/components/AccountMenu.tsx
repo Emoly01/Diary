@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useAuth, useOwner } from '../auth/AuthProvider';
 import { exportBook } from '../data/memory';
-import { saveDayStart, useSettings } from '../data/settings';
-import { bookDay } from '../data/day';
+import { copyIsDue, saveCopiedOut, saveDayStart, useSettings } from '../data/settings';
+import { bookDay, formatDayLong } from '../data/day';
 import { SignOutIcon } from './Icons';
+import RestoreBook from './RestoreBook';
 import SlideOver from './SlideOver';
 import './AccountMenu.css';
 
@@ -31,6 +32,9 @@ export default function AccountMenu() {
 
   const initial = (user.displayName || user.email || '?').trim().charAt(0).toUpperCase();
 
+  const due = copyIsDue(settings, new Date());
+  const lastCopy = settings.lastCopiedAt && formatDayLong(bookDay(settings.lastCopiedAt, '00:00', settings.timezone));
+
   async function runExport() {
     setExp({ kind: 'working' });
     try {
@@ -42,6 +46,8 @@ export default function AccountMenu() {
       a.download = name;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      // A copy that may have gaps doesn't count as one.
+      if (file.fromServer) void saveCopiedOut(user.uid).catch((err) => console.error(err));
       setExp({
         kind: 'done',
         name,
@@ -56,7 +62,7 @@ export default function AccountMenu() {
 
   return (
     <>
-      <button type="button" className="account-button" aria-label="Account and settings" aria-expanded={open} onClick={() => setOpen(true)}>
+      <button type="button" className={`account-button${due ? ' is-due' : ''}`} aria-label={due ? 'Account and settings. Time to copy out the book' : 'Account and settings'} aria-expanded={open} onClick={() => setOpen(true)}>
         {initial}
       </button>
       {open && (
@@ -93,7 +99,10 @@ export default function AccountMenu() {
                 {exp.kind === 'working' ? 'Copying it out…' : 'Copy out the whole book'}
               </button>
               <p className="settings-hint" role="status">
-                {exp.kind === 'idle' && 'One JSON file with every page, scrap and photo.'}
+                {exp.kind === 'idle' && 
+                  (lastCopy
+                    ? `Last copied out ${lastCopy}.${due ? ' Time for a fresh one.' : ''}`
+                    : `One JSON file with every page, scrap and photo.${due ? ' You haven’t made one yet, and it’s time.' : ''}`)}
                 {exp.kind === 'done' && `Downloaded ${exp.name}: ${exp.counts}.`}
                 {exp.kind === 'error' && 'The export didn’t work. Try again in a moment.'}
               </p>
@@ -102,6 +111,7 @@ export default function AccountMenu() {
                   Some of it came from this device’s offline copy. Export again when you’re online to be sure nothing is missing.
                 </p>
               )}
+              <RestoreBook uid={user.uid} />
             </section>
 
             <button type="button" className="btn btn-quiet settings-signout" onClick={() => void signOut()}>

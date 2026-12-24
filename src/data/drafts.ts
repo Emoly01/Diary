@@ -1,4 +1,5 @@
 import { LAYOUT, stickersFromData, type Page, type PageContent } from './pages';
+import type { VersionRef } from './versions';
 
 // The safety net for "a quick reload never loses text": every keystroke is
 // copied here synchronously, and the page is saved to Firestore a second
@@ -6,7 +7,12 @@ import { LAYOUT, stickersFromData, type Page, type PageContent } from './pages';
 // than the saved page wins.
 
 /** `layout` as on pages: drafts written before the redesign hold 960 px positions. */
-export type Draft = PageContent & { editedAt: number; layout?: number };
+export type Draft = PageContent & {
+  editedAt: number;
+  layout?: number;
+  /** The version these words belong to, and what it grew from. */
+  version?: { id: string; base: VersionRef | null };
+};
 
 const key = (uid: string, day: string) => `daybook:draft:${uid}:${day}`;
 

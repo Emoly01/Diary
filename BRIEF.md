@@ -103,7 +103,11 @@ users/{uid}
                            wordCount, createdAt, updatedAt }
   photos/{photoId}       { data, type?, width, height, bytes, createdAt }
   customStickers/{id}    { name, pack, photoId, width, height, createdAt }
+  versions/{id}          { day, title, body, plainText, mood?, stickers[], scrapIds[], wordCount,
+                           editedAt, base?: { id, editedAt }, photoIds[], settled?, savedAt }
 ```
+
+- **`versions`** hold earlier versions of each page; a page's `version` names the one with its current words. See the README.
 
 - **`day`** is `YYYY-MM-DD` in the owner's timezone, with a rollover: anything before `dayStartsAt` (default 04:00) counts as the previous day. A scrap caught at 02:30 belongs to the day just lived, not the one starting.
 - **`mood`** is 1–5: rough, meh, okay, good, great.

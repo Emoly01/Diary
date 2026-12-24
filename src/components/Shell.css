@@ -117,3 +117,20 @@
   font-size: 21px;
   cursor: pointer;
 }
+
+/* An ember mark when it's been a month since the book was copied out. */
+.account-button.is-due {
+  position: relative;
+}
+
+.account-button.is-due::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--desk);
+  border-radius: 50%;
+  background: var(--ember);
+}
